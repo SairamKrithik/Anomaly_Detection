@@ -1,0 +1,19 @@
+# SQLite Databases
+*.db
+anomaly.db
+security_events.db
+test_persistence.db
+
+# Python Cache & Bytecode
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Frontend Build & Node Modules
+frontend/node_modules/
+frontend/dist/
+
+# OS Temp Files
+.DS_Store
+Thumbs.db

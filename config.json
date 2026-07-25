@@ -1,0 +1,9 @@
+{
+  "alert_threshold": 0.35,
+  "low_confidence_update_threshold": 0.35,
+  "replay_speed": 10.0,
+  "entity_snapshot_write_interval": 20,
+  "db_path": "anomaly.db",
+  "port": 8000,
+  "cors_origins": ["*", "http://localhost:5173", "http://localhost:3000"]
+}
