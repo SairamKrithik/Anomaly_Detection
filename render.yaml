@@ -18,8 +18,6 @@ services:
   - type: web
     name: soc-anomaly-dashboard
     runtime: static
-    region: oregon
-    plan: free
     rootDir: frontend
     buildCommand: npm install && npm run build
     staticPublishPath: dist
@@ -28,4 +26,4 @@ services:
         fromService:
           type: web
           name: soc-anomaly-backend
-          property: url
+          property: host

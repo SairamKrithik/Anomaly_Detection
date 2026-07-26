@@ -1,6 +1,10 @@
 // REST API Client for SOC Analyst Operations Console
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+let rawUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
+  rawUrl = `https://${rawUrl}`;
+}
+const API_BASE_URL = rawUrl;
 
 export const getApiBaseUrl = () => API_BASE_URL;
 
