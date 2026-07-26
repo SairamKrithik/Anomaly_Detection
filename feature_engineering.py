@@ -114,7 +114,7 @@ def compute_geo_velocity(prev_timestamp, prev_lat, prev_lon, curr_timestamp, cur
         
     dt_seconds = (curr_timestamp - prev_timestamp).total_seconds()
     if dt_seconds <= 0:
-        logger.warning(f"Duplicate or backwards timestamp detected ({dt_seconds}s). Guarding velocity to 0.0.")
+        logger.debug(f"Sub-second or duplicate timestamp detected ({dt_seconds}s). Velocity guarded to 0.0.")
         return 0.0
         
     dist_km = haversine_distance(prev_lat, prev_lon, curr_lat, curr_lon)

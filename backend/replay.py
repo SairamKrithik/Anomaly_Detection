@@ -85,19 +85,28 @@ async def replay_synthetic_log(dataset_path: str = "synthetic_access_logs.parque
         
     df = df.sort_values(by="timestamp").reset_index(drop=True)
     n_rows = len(df)
-    logger.info(f"Loaded {n_rows} events for replay (speed_multiplier={speed_multiplier}x).")
+    logger.info(f"Loaded {n_rows} events for continuous replay stream.")
 
-    prev_time = None
-    for idx, row in df.iterrows():
-        raw_event = row.to_dict()
-        curr_time = pd.to_datetime(raw_event["timestamp"])
+    loop_count = 0
+    while True:
+        loop_count += 1
+        logger.info(f"Starting replay stream loop #{loop_count} ({n_rows} events)...")
+        prev_time = None
         
-        if prev_time is not None:
-            simulated_dt_seconds = (curr_time - prev_time).total_seconds()
-            if simulated_dt_seconds > 0:
-                # Compress time by speed_multiplier (max sleep 0.1s to maintain high demo throughput)
-                sleep_time = min(0.1, simulated_dt_seconds / float(speed_multiplier * 60.0))
+        for idx, row in df.iterrows():
+            raw_event = row.to_dict()
+            curr_time = pd.to_datetime(raw_event["timestamp"])
+            
+            # Dynamic smooth sleep pacing (0.03s to 0.10s per event for steady demo stream)
+            if prev_time is not None:
+                simulated_dt_seconds = (curr_time - prev_time).total_seconds()
+                if simulated_dt_seconds > 0:
+                    sleep_time = max(0.02, min(0.08, simulated_dt_seconds / float(speed_multiplier * 60.0)))
+                else:
+                    sleep_time = 0.02
                 await asyncio.sleep(sleep_time)
+            else:
+                await asyncio.sleep(0.02)
                 
-        prev_time = curr_time
-        yield raw_event
+            prev_time = curr_time
+            yield raw_event

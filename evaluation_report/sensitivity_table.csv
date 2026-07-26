@@ -1,0 +1,5 @@
+alert_budget,risk_score_cutoff,total_flagged_alerts,true_positives,false_positives,false_positive_rate_pct,precision_at_budget
+Top 0.5%,0.9676,26,26,0,0.0,1.0
+Top 1.0%,0.9537,53,45,8,0.16,0.8491
+Top 2.0%,0.9358,104,84,20,0.41,0.8077
+Top 5.0%,0.8805,260,196,64,1.31,0.7538
