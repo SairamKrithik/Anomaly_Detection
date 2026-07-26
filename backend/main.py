@@ -14,6 +14,8 @@ from typing import Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from fastapi.encoders import jsonable_encoder
 
 # Ensure parent directory is in sys.path
@@ -265,6 +267,32 @@ async def stream_events(websocket: WebSocket):
                 app.state.replay_task.cancel()
                 app.state.replay_task = None
                 logger.info("Cancelled shared replay background task because all clients disconnected.")
+
+
+# ---------------------------------------------------------------------------
+# Serve the production React frontend build from the backend (single-origin)
+# This eliminates ALL cross-origin / CORS / hostname issues on cloud deploy.
+# ---------------------------------------------------------------------------
+frontend_dist = os.path.join(parent_dir, "frontend", "dist")
+if os.path.isdir(frontend_dist):
+    # Mount static assets (JS, CSS, images) under /assets
+    assets_dir = os.path.join(frontend_dist, "assets")
+    if os.path.isdir(assets_dir):
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="frontend-assets")
+
+    # Catch-all: serve index.html for any non-API route (SPA client-side routing)
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        # If the requested file exists in dist, serve it (e.g. favicon, manifest)
+        file_path = os.path.join(frontend_dist, full_path)
+        if full_path and os.path.isfile(file_path):
+            return FileResponse(file_path)
+        # Otherwise serve index.html for SPA routing
+        return FileResponse(os.path.join(frontend_dist, "index.html"))
+
+    logger.info(f"Mounted frontend static build from: {frontend_dist}")
+else:
+    logger.warning(f"Frontend dist directory not found at {frontend_dist}. API-only mode.")
 
 
 if __name__ == "__main__":

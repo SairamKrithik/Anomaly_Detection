@@ -1,29 +1,16 @@
 services:
-  # Backend API & WebSocket Service (FastAPI + Uvicorn + ML Models)
+  # Single unified service: FastAPI backend serves the React dashboard build
+  # This eliminates all cross-origin / CORS / hostname discovery issues.
   - type: web
-    name: soc-anomaly-backend
+    name: soc-anomaly-detection
     runtime: python
     region: oregon
     plan: free
-    buildCommand: pip install -r backend/requirements.txt
+    buildCommand: |
+      pip install -r backend/requirements.txt &&
+      cd frontend && npm install && npm run build
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      - key: PORT
-        value: 8000
       - key: PYTHONUNBUFFERED
         value: "true"
-
-  # Frontend Web Dashboard (Vite React App)
-  - type: web
-    name: soc-anomaly-dashboard
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm install && npm run build
-    staticPublishPath: dist
-    envVars:
-      - key: VITE_API_BASE_URL
-        fromService:
-          type: web
-          name: soc-anomaly-backend
-          property: host

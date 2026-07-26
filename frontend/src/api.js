@@ -1,19 +1,21 @@
 // REST API Client for SOC Analyst Operations Console
 
-let rawUrl = String(import.meta.env.VITE_API_BASE_URL || "").trim();
+// When deployed as a single service (FastAPI serves the React build),
+// API calls go to the same origin (empty string = relative URL).
+// For local dev with separate Vite dev server, fall back to localhost:8000.
+const envUrl = String(import.meta.env.VITE_API_BASE_URL || "").trim();
 
-if (typeof window !== "undefined" && window.location && window.location.hostname.includes("onrender.com")) {
-  // Deployed on Render: derive public HTTPS backend hostname from dashboard hostname
-  // e.g. "soc-anomaly-dashboard-a1b2.onrender.com" -> "soc-anomaly-backend-a1b2.onrender.com"
-  const backendHost = window.location.hostname.replace("dashboard", "backend");
-  rawUrl = `https://${backendHost}`;
-} else if (!rawUrl || rawUrl === "undefined" || rawUrl === "null") {
-  rawUrl = "http://localhost:8000";
-} else if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
-  rawUrl = `https://${rawUrl}`;
+let API_BASE_URL;
+if (envUrl && envUrl !== "undefined" && envUrl !== "null") {
+  // Explicit env var set (e.g. local override or custom deploy)
+  API_BASE_URL = envUrl.startsWith("http") ? envUrl : `https://${envUrl}`;
+} else if (typeof window !== "undefined" && window.location.port !== "5173") {
+  // Not on Vite dev server → same-origin deployment (FastAPI serves frontend)
+  API_BASE_URL = window.location.origin;
+} else {
+  // Vite dev server on port 5173 → proxy to local backend
+  API_BASE_URL = "http://localhost:8000";
 }
-
-const API_BASE_URL = rawUrl;
 
 export const getApiBaseUrl = () => API_BASE_URL;
 
