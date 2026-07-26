@@ -1,14 +1,11 @@
 services:
-  # Single unified service: FastAPI backend serves the React dashboard build
-  # This eliminates all cross-origin / CORS / hostname discovery issues.
+  # Single unified service: FastAPI backend serves the pre-built React dashboard
   - type: web
     name: soc-anomaly-detection
     runtime: python
     region: oregon
     plan: free
-    buildCommand: |
-      pip install -r backend/requirements.txt &&
-      cd frontend && npm install && npm run build
+    buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
