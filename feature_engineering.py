@@ -212,7 +212,8 @@ class IPFeatureState:
 def build_features_online(event: dict, 
                           entity_states: dict, 
                           ip_states: dict, 
-                          feature_config: dict = None) -> dict:
+                          feature_config: dict = None,
+                          is_offline_training: bool = False) -> dict:
     """
     Incremental path: computes 13 model-ready numeric features for a single incoming event.
     Accepts event dict, updates entity_states & ip_states in-place.
@@ -253,10 +254,10 @@ def build_features_online(event: dict,
     resource = str(event.get("resource_accessed", "unknown"))
     device = str(event.get("device_fingerprint", "unknown"))
 
-    # Determine failure
+    # Determine failure (based on observable signals, NOT ground truth labels)
     is_failed = False
-    if "auth/login" in resource or event.get("label") in ["brute_force", "credential_stuffing"]:
-        if duration < 5.0 or "Botnet" in device or "Python" in device or event.get("label") in ["brute_force", "credential_stuffing"]:
+    if "auth/login" in resource:
+        if duration < 5.0 or "Botnet" in device or "Python" in device:
             is_failed = True
 
     # Get / Initialize States
@@ -295,13 +296,24 @@ def build_features_online(event: dict,
         resource_novelty = 1.0 if resource not in estate.seen_resources else 0.0
         device_mismatch = 1.0 if device not in estate.known_devices else 0.0
 
+    # Blend running stats with population defaults to ensure smooth transition and stability during warmup
+    if estate.event_count >= 5:
+        # Blend weight goes from 0.0 at count=5 to 1.0 at count=100
+        blend_w = min(1.0, max(0.0, (estate.event_count - 5) / 95.0))
+        dur_mean = (1 - blend_w) * pop_default["avg_duration"] + blend_w * estate.ewma_duration_mean
+        dur_std = (1 - blend_w) * pop_default["std_duration"] + blend_w * estate.ewma_duration_std
+        # Standard deviation floor (10% of population std_duration) to guard against premature z-score explosions
+        dur_std = max(dur_std, pop_default["std_duration"] * 0.1)
+        habitual_hr = (1 - blend_w) * pop_default["habitual_login_hour"] + blend_w * estate.ewma_login_hour
+    else:
+        dur_mean = pop_default["avg_duration"]
+        dur_std = pop_default["std_duration"]
+        habitual_hr = pop_default["habitual_login_hour"]
+
     # 3. Off-Hours Flag
-    habitual_hr = estate.ewma_login_hour if estate.event_count >= 5 else pop_default["habitual_login_hour"]
     off_hours = compute_off_hours_flag(timestamp, habitual_hr, feature_config.get("habitual_window_hours", 4.0))
 
     # 4. Session Duration Z-score
-    dur_mean = estate.ewma_duration_mean if estate.event_count >= 5 else pop_default["avg_duration"]
-    dur_std = estate.ewma_duration_std if estate.event_count >= 5 else pop_default["std_duration"]
     dur_z = compute_session_duration_zscore(duration, dur_mean, dur_std)
 
     # Add to entity events deque
@@ -349,14 +361,18 @@ def build_features_online(event: dict,
             new_res_30d.add(res)
     resource_growth_30d = len(new_res_30d)
 
-    # Update cumulative memory
-    if event.get("label", "normal") == "normal" or estate.event_count < 3:
-        estate.seen_resources.add(resource)
-        estate.known_devices.add(device)
+    # Update cumulative memory ONLY during offline batch training!
+    # During live streaming, baseline updates must be deferred until AFTER the anomaly score is computed
+    # to prevent poisoning the baseline with anomalous events.
+    if is_offline_training:
+        label = event.get("label", "normal")
+        if label == "normal" or estate.event_count < 20:
+            estate.seen_resources.add(resource)
+            estate.known_devices.add(device)
 
-    # EWMA stats update
-    curr_hr = timestamp.hour + timestamp.minute / 60.0
-    estate.update_ewma_stats(duration, curr_hr, alpha=feature_config.get("ewma_alpha", 0.05))
+        # EWMA stats update
+        curr_hr = timestamp.hour + timestamp.minute / 60.0
+        estate.update_ewma_stats(duration, curr_hr, alpha=feature_config.get("ewma_alpha", 0.05))
 
     features = {
         "failed_auth_5min": float(failed_5m),
@@ -402,7 +418,7 @@ def build_features_offline(df: pd.DataFrame, feature_config: dict = None) -> pd.
     feature_rows = []
     for idx, row in df_sorted.iterrows():
         event_dict = row.to_dict()
-        feats = build_features_online(event_dict, entity_states, ip_states, feature_config)
+        feats = build_features_online(event_dict, entity_states, ip_states, feature_config, is_offline_training=True)
         
         # Attach metadata
         feats["entity_id"] = row["entity_id"]
@@ -472,7 +488,7 @@ def test_offline_online_parity():
     ip_states_on = {}
     online_rows = []
     for event in sample_events:
-        feats_on = build_features_online(event, entity_states_on, ip_states_on)
+        feats_on = build_features_online(event, entity_states_on, ip_states_on, is_offline_training=True)
         online_rows.append(feats_on)
     df_online = pd.DataFrame(online_rows)
 

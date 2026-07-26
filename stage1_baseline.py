@@ -11,7 +11,7 @@ Configurable Parameters:
 - MIN_HISTORY_THRESHOLD: int = 20            # Event count below which an entity is cold-start
 - TARGET_HISTORY_LENGTH: int = 100           # Event count at which entity baseline reaches 100% blend weight
 - EWMA_ALPHA: float = 0.05                   # Decay factor for exponentially weighted moving average updates
-- CONFIRMED_NORMAL_THRESHOLD: float = 0.35   # Upper risk score cutoff for allowing EWMA baseline updates
+- CONFIRMED_NORMAL_THRESHOLD: float = 0.65   # Upper risk score cutoff for allowing EWMA baseline updates
 - ENSEMBLE_MODE: str = "weighted_average"    # "weighted_average" or "max"
 - WEIGHT_ISO_FOREST: float = 0.5             # Weight for Isolation Forest in weighted_average mode
 - WEIGHT_AUTOENCODER: float = 0.5            # Weight for Autoencoder in weighted_average mode
@@ -48,7 +48,7 @@ MIN_TRAIN_ROWS_PER_TYPE = 500
 MIN_HISTORY_THRESHOLD = 20
 TARGET_HISTORY_LENGTH = 100
 EWMA_ALPHA = 0.05
-CONFIRMED_NORMAL_THRESHOLD = 0.35
+CONFIRMED_NORMAL_THRESHOLD = 0.65
 ENSEMBLE_MODE = "weighted_average"
 WEIGHT_ISO_FOREST = 0.5
 WEIGHT_AUTOENCODER = 0.5
@@ -181,16 +181,24 @@ def train_isolation_forest(normal_df: pd.DataFrame,
     )
     iso_model.fit(X)
 
-    # Compute raw decision function scores (lower = more anomalous in sklearn raw output)
+    # Compute raw decision function scores on training data
+    # In sklearn, higher decision_function = MORE normal, lower = MORE anomalous
     raw_decisions = iso_model.decision_function(X)
     
-    # Calibration parameters to rescale to [0, 1] where 1 = highly anomalous
-    min_dec = float(np.min(raw_decisions))
-    max_dec = float(np.max(raw_decisions))
+    # Percentile-based calibration:
+    # p1 of normal data = boundary (maps to risk_score ~0.35)
+    # p50 of normal data = typical (maps to risk_score ~0.10)
+    # p99 of normal data = most normal (maps to risk_score ~0.0)
+    p1 = float(np.percentile(raw_decisions, 1))
+    p50 = float(np.percentile(raw_decisions, 50))
+    p99 = float(np.percentile(raw_decisions, 99))
     
     calib = {
-        "min_dec": min_dec,
-        "max_dec": max_dec,
+        "p1": p1,
+        "p50": p50,
+        "p99": p99,
+        "min_dec": float(np.min(raw_decisions)),
+        "max_dec": float(np.max(raw_decisions)),
         "feature_cols": feature_cols,
         "entity_type": entity_type_key
     }
@@ -202,6 +210,7 @@ def train_isolation_forest(normal_df: pd.DataFrame,
     joblib.dump(calib, calib_path)
     
     logger.info(f"Fitted and saved Isolation Forest ({entity_type_key}) to {model_path}")
+    logger.info(f"  Calibration: p1={p1:.4f}, p50={p50:.4f}, p99={p99:.4f}")
     return {"model": iso_model, "calib": calib}
 
 
@@ -282,22 +291,32 @@ def train_autoencoder(normal_df: pd.DataFrame,
     if best_weights is not None:
         model.load_state_dict(best_weights)
         
-    # Calibrate reconstruction errors on validation set
+    # Calibrate reconstruction errors on FULL training set (not just validation)
     model.eval()
+    X_full_tensor = torch.tensor(X_scaled, dtype=torch.float32)
     with torch.no_grad():
-        val_recons = model(X_val)
-        per_feat_err = (X_val - val_recons).numpy() ** 2
+        full_recons = model(X_full_tensor)
+        per_feat_err = (X_full_tensor - full_recons).numpy() ** 2
         total_err = np.sum(per_feat_err, axis=1)
-        min_err = float(np.min(total_err))
-        max_err = float(np.percentile(total_err, 99)) # 99th percentile for robust max scaling
+        
+    # Percentile-based calibration on full training data
+    p50_err = float(np.percentile(total_err, 50))
+    p95_err = float(np.percentile(total_err, 95))
+    p99_err = float(np.percentile(total_err, 99))
+    p999_err = float(np.percentile(total_err, 99.9))
         
     calib = {
-        "min_err": min_err,
-        "max_err": max_err,
+        "min_err": float(np.min(total_err)),
+        "max_err": float(np.max(total_err)),
+        "p50_err": p50_err,
+        "p95_err": p95_err,
+        "p99_err": p99_err,
+        "p999_err": p999_err,
         "feature_cols": feature_cols,
         "mean_pop_feats": np.mean(X, axis=0),
         "std_pop_feats": np.std(X, axis=0) + 1e-6
     }
+    logger.info(f"AE calibration: p50={p50_err:.4f}, p95={p95_err:.4f}, p99={p99_err:.4f}, p999={p999_err:.4f}")
     
     # Save artifacts
     model_path = os.path.join(save_dir, "autoencoder.pt")
@@ -398,17 +417,20 @@ def score_event(features: dict,
     iso_calib = scorer_instance.iso_calibs.get(entity_type, scorer_instance.iso_calibs.get("global"))
     
     if iso_model is None:
-        # Emergency fallback if no saved model exists
-        iso_score_norm = 0.5
+        iso_score_norm = 0.15  # Conservative fallback for missing model
     else:
         raw_dec = iso_model.decision_function(feat_vec)[0]
-        # Invert sign and normalize so higher = more anomalous
-        min_d, max_d = iso_calib["min_dec"], iso_calib["max_dec"]
-        if max_d > min_d:
-            # lower decision_function = more anomalous -> 1.0 - (dec - min)/(max - min)
-            iso_score_norm = 1.0 - ((raw_dec - min_d) / (max_d - min_d))
+        
+        # Percentile-based normalization:
+        # p99 (most normal) -> 0.0, p1 (boundary) -> 0.35, below p1 -> >0.35
+        p1 = iso_calib.get("p1", iso_calib.get("min_dec", -0.1))
+        p99 = iso_calib.get("p99", iso_calib.get("max_dec", 0.3))
+        
+        if p99 > p1:
+            # Linear mapping: p99 -> 0.0, p1 -> 0.35
+            iso_score_norm = 0.35 * (p99 - raw_dec) / (p99 - p1)
         else:
-            iso_score_norm = 0.5
+            iso_score_norm = 0.15
         iso_score_norm = float(np.clip(iso_score_norm, 0.0, 1.0))
 
     # ----------------------------------------------------
@@ -429,12 +451,16 @@ def score_event(features: dict,
             total_ae_err = float(np.sum(per_feat_ae_error))
             
             if not math.isnan(total_ae_err) and not math.isinf(total_ae_err):
-                min_err = scorer_instance.ae_calib["min_err"]
-                max_err = scorer_instance.ae_calib["max_err"]
-                if max_err > min_err:
-                    ae_score_norm = (total_ae_err - min_err) / (max_err - min_err)
+                # Percentile-based AE normalization:
+                # p50 -> 0.05, p95 -> 0.30, p99 -> 0.50, >p99 -> >0.50
+                p95 = scorer_instance.ae_calib.get("p95_err", scorer_instance.ae_calib.get("max_err", 1.0))
+                p50 = scorer_instance.ae_calib.get("p50_err", scorer_instance.ae_calib.get("min_err", 0.01))
+                
+                if p95 > p50:
+                    # Map: p50 -> 0.05, p95 -> 0.30
+                    ae_score_norm = 0.05 + 0.25 * (total_ae_err - p50) / (p95 - p50)
                 else:
-                    ae_score_norm = 0.5
+                    ae_score_norm = 0.10
                 ae_score_norm = float(np.clip(ae_score_norm, 0.0, 1.0))
                 model_source = "ensemble"
         except Exception as e:
@@ -453,8 +479,38 @@ def score_event(features: dict,
     else:
         raw_ensemble_score = iso_score_norm
 
-    # Apply cold-start blending with population baseline vs entity baseline
-    # For population vs entity score: cold_start uses raw population ensemble score directly
+    # ----------------------------------------------------
+    # Universal Deterministic Signature Check
+    # ----------------------------------------------------
+    rule_triggered = False
+    if features.get("device_mismatch", 0.0) == 1.0:
+        rule_triggered = True
+    elif features.get("geo_velocity", 0.0) > 900.0:
+        rule_triggered = True
+    elif features.get("failed_auth_5min", 0.0) >= 5.0:
+        rule_triggered = True
+    else:
+        distinct_ips = features.get("distinct_ips_1hr", 0.0)
+        distinct_entities = features.get("distinct_entities_per_ip_1hr", 0.0)
+        failed_1h = features.get("failed_auth_1hr", 0.0)
+        if (distinct_entities >= 2.0 and failed_1h >= 5.0) or \
+           (distinct_ips <= 4.0 and failed_1h >= 10.0):
+            rule_triggered = True
+
+    if rule_triggered:
+        # Guarantee risk score clears the production alert threshold (0.50)
+        raw_ensemble_score = max(raw_ensemble_score, 0.55)
+
+    # ----------------------------------------------------
+    # Cold-Start Damping (Bypassed if rule triggered)
+    # ----------------------------------------------------
+    if cold_start and not rule_triggered:
+        cold_damping = 0.15
+        estate = entity_states.get(entity_id)
+        n_events = getattr(estate, "event_count", 0) if estate else 0
+        damping_factor = max(0.0, 1.0 - (n_events / float(MIN_HISTORY_THRESHOLD)))
+        raw_ensemble_score = (1 - damping_factor) * raw_ensemble_score + damping_factor * cold_damping
+
     final_risk_score = float(np.clip(raw_ensemble_score, 0.0, 1.0))
 
     # ----------------------------------------------------

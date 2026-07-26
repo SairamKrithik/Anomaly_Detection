@@ -131,8 +131,8 @@ def evaluate_binary_detection(test_df: pd.DataFrame, scorer: Stage1Scorer) -> di
     precision_vals, recall_vals, thresholds = precision_recall_curve(y_true, y_scores)
     pr_auc_val = auc(recall_vals, precision_vals)
     
-    # Evaluate at top ~2% / alert budget threshold (e.g. 0.35)
-    alert_cutoff = 0.35
+    # Evaluate at production alert threshold (0.50)
+    alert_cutoff = 0.50
     y_pred_binary = (y_scores >= alert_cutoff).astype(int)
     
     prec_anom = precision_score(y_true, y_pred_binary, pos_label=1, zero_division=0)
@@ -188,7 +188,7 @@ def evaluate_attack_classification(test_df: pd.DataFrame, scorer: Stage1Scorer, 
         
         s1_res = score_event(feat_dict, eid, etype, entity_states, scorer_instance=scorer)
         
-        if s1_res["risk_score"] >= 0.35:
+        if s1_res["risk_score"] >= 0.50:
             s2_res = classify_event(feat_dict, s1_res["risk_score"], s1_res["top_contributing_features"], classifier_instance=classifier)
             flagged_test_events.append({
                 "true_label": row["label"],
@@ -320,7 +320,7 @@ def generate_sample_alert_cards(test_df: pd.DataFrame, scorer: Stage1Scorer, cla
         
         s1_res = score_event(feat_dict, eid, etype, entity_states, scorer_instance=scorer)
         
-        if s1_res["risk_score"] >= 0.35:
+        if s1_res["risk_score"] >= 0.50:
             s2_res = classify_event(feat_dict, s1_res["risk_score"], s1_res["top_contributing_features"], classifier_instance=classifier)
             atype = s2_res["anomaly_type"]
             
@@ -415,7 +415,7 @@ def profile_latency_and_memory(test_df: pd.DataFrame, scorer: Stage1Scorer, clas
     for idx, row in test_df.iloc[:20].iterrows():
         feat_dict = {col: row[col] for col in DEFAULT_FEATURE_COLS}
         s1 = score_event(feat_dict, row["entity_id"], row["entity_type"], entity_states, scorer_instance=scorer)
-        if s1["risk_score"] >= 0.35:
+        if s1["risk_score"] >= 0.50:
             classify_event(feat_dict, s1["risk_score"], s1["top_contributing_features"], classifier_instance=classifier)
             
     # Measure next 500 events
@@ -425,7 +425,7 @@ def profile_latency_and_memory(test_df: pd.DataFrame, scorer: Stage1Scorer, clas
         
         feat_dict = {col: row[col] for col in DEFAULT_FEATURE_COLS}
         s1 = score_event(feat_dict, row["entity_id"], row["entity_type"], entity_states, scorer_instance=scorer)
-        if s1["risk_score"] >= 0.35:
+        if s1["risk_score"] >= 0.50:
             classify_event(feat_dict, s1["risk_score"], s1["top_contributing_features"], classifier_instance=classifier)
             
         t1 = time.perf_counter()
@@ -551,7 +551,7 @@ def generate_metrics_summary_md(binary_metrics: dict, class_metrics: dict, prod_
 
 ## 6. Cold-Start & Concept Drift Handling
 - **Cold-Start Trajectory:** Linear blending from population baseline ($w=0.0$) to entity-specific profile ($w=1.0$) between 20 and 100 events.
-- **Drift Adaptation:** EWMA updating (`alpha=0.05`) continuously adapts rolling mean/std for low-risk events while enforcing an anti-poisoning safeguard cutoff (`risk_score >= 0.35`).
+- **Drift Adaptation:** EWMA updating (`alpha=0.05`) continuously adapts rolling mean/std for low-risk events while enforcing an anti-poisoning safeguard cutoff (`risk_score >= 0.65`).
 
 *Artifact:* `evaluation_report/cold_start_trajectory.png`
 

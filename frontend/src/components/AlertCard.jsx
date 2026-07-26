@@ -12,7 +12,8 @@ export function AlertCard({ alert, onSelectEntity }) {
     agreement,
     classifier_alternative,
     explanation_text,
-    reason_codes
+    reason_codes,
+    _ground_truth_label
   } = alert;
 
   // Badge Color based on Risk Score
@@ -86,6 +87,34 @@ export function AlertCard({ alert, onSelectEntity }) {
             <Info className="w-3 h-3" /> Contextual Pattern
           </span>
         )}
+
+        {/* Ground Truth Verification Badge */}
+        {_ground_truth_label && (() => {
+          const gt = _ground_truth_label;
+          const isTP = gt !== 'normal' && anomaly_type;
+          const isFP = gt === 'normal';
+          const typeMatch = gt === anomaly_type;
+          if (isTP && typeMatch) {
+            return (
+              <span className="text-xs px-2 py-0.5 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 font-semibold" title={`Ground truth: ${gt}`}>
+                ✓ True Positive — {gt.replace(/_/g, ' ')}
+              </span>
+            );
+          } else if (isTP && !typeMatch) {
+            return (
+              <span className="text-xs px-2 py-0.5 rounded bg-yellow-600/20 text-yellow-300 border border-yellow-500/30 flex items-center gap-1" title={`Ground truth: ${gt}, Predicted: ${anomaly_type}`}>
+                ⚠ Detected (GT: {gt.replace(/_/g, ' ')})
+              </span>
+            );
+          } else if (isFP) {
+            return (
+              <span className="text-xs px-2 py-0.5 rounded bg-red-600/20 text-red-300 border border-red-500/30 flex items-center gap-1" title="Ground truth: normal">
+                ✗ False Positive (GT: normal)
+              </span>
+            );
+          }
+          return null;
+        })()}
       </div>
 
       {/* Analyst Explanation Text */}

@@ -3,18 +3,26 @@ import { useAlertStream } from './hooks/useAlertStream';
 import { AlertQueue } from './components/AlertQueue';
 import { RiskScoreChart } from './components/RiskScoreChart';
 import { EntityDrilldown } from './components/EntityDrilldown';
-import { Shield, ShieldAlert, Activity, RefreshCw, Radio, Layers, Server } from 'lucide-react';
+import { Shield, ShieldAlert, Activity, RefreshCw, Radio, Layers, Server, Target, CheckCircle, XCircle, AlertTriangle, Play, Pause, RotateCcw } from 'lucide-react';
 
 export function App() {
-  const { alerts, latestEvent, status, eventStats, reconnect } = useAlertStream();
+  const { alerts, latestEvent, status, eventStats, isStreaming, reconnect, startStream, pauseStream, resetStream } = useAlertStream();
   const [selectedEntity, setSelectedEntity] = useState(null);
 
   const getStatusBadge = () => {
     if (status === 'connected') {
+      if (isStreaming) {
+        return (
+          <span className="flex items-center space-x-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-mono font-medium shadow-[0_0_12px_rgba(16,185,129,0.15)]">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>LIVE STREAMING</span>
+          </span>
+        );
+      }
       return (
-        <span className="flex items-center space-x-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-mono font-medium">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>LIVE STREAM CONNECTED</span>
+        <span className="flex items-center space-x-1.5 bg-blue-500/10 text-blue-300 border border-blue-500/30 px-3 py-1 rounded-full text-xs font-mono font-medium">
+          <span className="w-2 h-2 rounded-full bg-blue-400" />
+          <span>STANDBY / READY</span>
         </span>
       );
     }
@@ -23,6 +31,14 @@ export function App() {
         <span className="flex items-center space-x-1.5 bg-amber-500/10 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-mono font-medium">
           <RefreshCw className="w-3 h-3 animate-spin" />
           <span>RECONNECTING...</span>
+        </span>
+      );
+    }
+    if (status === 'paused') {
+      return (
+        <span className="flex items-center space-x-1.5 bg-amber-500/10 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-mono font-medium">
+          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+          <span>STREAM PAUSED</span>
         </span>
       );
     }
@@ -56,16 +72,47 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-3">
             {getStatusBadge()}
-            {status !== 'connected' && (
+            
+            <div className="flex items-center bg-[#0B0F19]/80 p-1 rounded-xl border border-gray-800 shadow-inner space-x-1">
               <button
-                onClick={reconnect}
-                className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-300 px-3 py-1.5 rounded-lg border border-gray-700 font-mono transition-colors"
+                onClick={startStream}
+                disabled={isStreaming}
+                title="Start / Resume Live Stream"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all duration-200 ${
+                  isStreaming
+                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.2)] cursor-default'
+                    : 'bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:border-emerald-500/50 hover:scale-105 active:scale-95 cursor-pointer animate-glow-emerald'
+                }`}
               >
-                Reconnect
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Start Stream</span>
               </button>
-            )}
+
+              <button
+                onClick={pauseStream}
+                disabled={!isStreaming || status === 'disconnected'}
+                title="Pause Live Stream"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all duration-200 ${
+                  !isStreaming || status === 'disconnected'
+                    ? 'bg-gray-800/40 text-gray-600 border border-gray-800/60 cursor-not-allowed'
+                    : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:border-amber-500/50 hover:scale-105 active:scale-95 cursor-pointer'
+                }`}
+              >
+                <Pause className="w-3.5 h-3.5 fill-current" />
+                <span>Pause</span>
+              </button>
+
+              <button
+                onClick={resetStream}
+                title="Reset Simulation & Clear Alerts"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:border-rose-500/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer shadow-sm hover:shadow-[0_0_12px_rgba(244,63,94,0.15)]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -88,7 +135,7 @@ export function App() {
             <div>
               <div className="text-xs text-gray-400 font-medium">Flagged Alerts</div>
               <div className="text-2xl font-bold font-mono text-red-400 mt-1">
-                {alerts.length}
+                {eventStats.flaggedAlerts.toLocaleString()}
               </div>
             </div>
             <ShieldAlert className="w-8 h-8 text-red-400 bg-red-500/10 p-1.5 rounded-lg" />
@@ -99,7 +146,7 @@ export function App() {
               <div className="text-xs text-gray-400 font-medium">Alert Budget Rate</div>
               <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
                 {eventStats.totalEvents > 0
-                  ? `${((alerts.length / eventStats.totalEvents) * 100).toFixed(1)}%`
+                  ? `${((eventStats.flaggedAlerts / eventStats.totalEvents) * 100).toFixed(1)}%`
                   : '0.0%'}
               </div>
             </div>
@@ -114,6 +161,51 @@ export function App() {
               </div>
             </div>
             <Radio className="w-8 h-8 text-purple-400 bg-purple-500/10 p-1.5 rounded-lg animate-pulse" />
+          </div>
+        </div>
+
+        {/* Ground Truth Verification Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-[#111827] border border-gray-800 rounded-xl p-4 shadow-md flex items-center justify-between">
+            <div>
+              <div className="text-xs text-gray-400 font-medium">Precision (TP/Flagged)</div>
+              <div className="text-2xl font-bold font-mono text-cyan-400 mt-1">
+                {eventStats.flaggedAlerts > 0
+                  ? `${((eventStats.truePositives / eventStats.flaggedAlerts) * 100).toFixed(1)}%`
+                  : '—'}
+              </div>
+            </div>
+            <Target className="w-8 h-8 text-cyan-400 bg-cyan-500/10 p-1.5 rounded-lg" />
+          </div>
+
+          <div className="bg-[#111827] border border-gray-800 rounded-xl p-4 shadow-md flex items-center justify-between">
+            <div>
+              <div className="text-xs text-gray-400 font-medium">True Positives</div>
+              <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
+                {eventStats.truePositives.toLocaleString()}
+              </div>
+            </div>
+            <CheckCircle className="w-8 h-8 text-emerald-400 bg-emerald-500/10 p-1.5 rounded-lg" />
+          </div>
+
+          <div className="bg-[#111827] border border-gray-800 rounded-xl p-4 shadow-md flex items-center justify-between">
+            <div>
+              <div className="text-xs text-gray-400 font-medium">False Positives</div>
+              <div className="text-2xl font-bold font-mono text-red-400 mt-1">
+                {eventStats.falsePositives.toLocaleString()}
+              </div>
+            </div>
+            <XCircle className="w-8 h-8 text-red-400 bg-red-500/10 p-1.5 rounded-lg" />
+          </div>
+
+          <div className="bg-[#111827] border border-gray-800 rounded-xl p-4 shadow-md flex items-center justify-between">
+            <div>
+              <div className="text-xs text-gray-400 font-medium">Missed Attacks</div>
+              <div className="text-2xl font-bold font-mono text-amber-400 mt-1">
+                {eventStats.missedAttacks.toLocaleString()}
+              </div>
+            </div>
+            <AlertTriangle className="w-8 h-8 text-amber-400 bg-amber-500/10 p-1.5 rounded-lg" />
           </div>
         </div>
 

@@ -11,6 +11,7 @@ import json
 import sqlite3
 import logging
 import pandas as pd
+import numpy as np
 
 parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if parent_dir not in sys.path:
@@ -58,6 +59,20 @@ def init_schema(conn: sqlite3.Connection):
     logger.info("SQLite schema initialized successfully.")
 
 
+def make_json_safe(obj):
+    if isinstance(obj, (np.float32, np.float64)):
+        return float(obj)
+    elif isinstance(obj, (np.int32, np.int64)):
+        return int(obj)
+    elif isinstance(obj, np.ndarray):
+        return [make_json_safe(x) for x in obj.tolist()]
+    elif isinstance(obj, (list, tuple)):
+        return [make_json_safe(x) for x in obj]
+    elif isinstance(obj, dict):
+        return {k: make_json_safe(v) for k, v in obj.items()}
+    return obj
+
+
 def persist_alert(conn: sqlite3.Connection, result_dict: dict):
     """
     Inserts a flagged alert event into the alerts table.
@@ -70,7 +85,8 @@ def persist_alert(conn: sqlite3.Connection, result_dict: dict):
     elif result_dict.get("agreement") is False:
         agreement_str = "false"
         
-    reason_codes_json = json.dumps(result_dict.get("reason_codes", []))
+    reason_codes_safe = make_json_safe(result_dict.get("reason_codes", []))
+    reason_codes_json = json.dumps(reason_codes_safe)
     
     cursor.execute("""
         INSERT INTO alerts 

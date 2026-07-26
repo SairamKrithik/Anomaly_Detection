@@ -88,9 +88,12 @@ npm run dev
 | Endpoint | Method / Protocol | Description |
 |---|---|---|
 | `/stream` | **WebSocket** | Real-time event stream replaying synthetic logs and broadcasting full 2-stage scored alerts. |
+| `/stream/start` | **POST** | Starts or resumes the live simulation stream on the backend. |
+| `/stream/pause` | **POST** | Pauses the live simulation stream in-place without disconnecting WebSockets. |
+| `/reset` | **POST** | Resets simulation state, clears database tables, and reinitializes worker in standby mode. |
 | `/alerts` | **GET** | Retrieves recent flagged alerts from SQLite (`?limit=50&entity_id=user_0001`). |
 | `/entities/{entity_id}/history` | **GET** | Retrieves entity baseline profile snapshot, EWMA stats, and historical alert log. |
-| `/health` | **GET** | Health check endpoint returning model load status and active entity count. |
+| `/health` | **GET** | Health check endpoint returning model load status, streaming state, and active entity count. |
 
 ---
 

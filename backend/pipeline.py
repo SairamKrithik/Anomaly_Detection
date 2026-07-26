@@ -14,7 +14,7 @@ if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
 from feature_engineering import build_features_online
-from stage1_baseline import score_event, update_entity_drift
+from stage1_baseline import score_event
 from stage2_classification import classify_event
 from backend.storage import persist_alert, save_entity_snapshot
 
@@ -31,7 +31,7 @@ def process_event(app, raw_event: dict) -> dict:
     
     # 1. Feature Engineering
     features = build_features_online(
-        raw_event, app.state.entity_states, app.state.ip_states, app.state.feature_config
+        raw_event, app.state.entity_states, app.state.ip_states, app.state.feature_config, is_offline_training=False
     )
     
     # 2. Stage 1 Baseline Anomaly Scoring
@@ -59,7 +59,23 @@ def process_event(app, raw_event: dict) -> dict:
             
     # 4. Anti-Poisoning Safeguard: EWMA Drift Update (ONLY if low-risk event)
     if risk_score < app.state.low_confidence_update_threshold:
-        update_entity_drift(entity_id, features, app.state.entity_states, risk_score=risk_score)
+        estate = app.state.entity_states.get(entity_id)
+        if estate:
+            # Update cumulative memory securely (prevent poisoning)
+            resource = raw_event.get("resource_accessed")
+            if resource:
+                estate.seen_resources.add(str(resource))
+            device = raw_event.get("device_fingerprint")
+            if device:
+                estate.known_devices.add(str(device))
+                
+            # Update EWMA baseline securely
+            import pandas as pd
+            duration = raw_event.get("session_duration")
+            duration = float(duration) if duration else 1800.0
+            timestamp = pd.to_datetime(raw_event["timestamp"])
+            curr_hr = timestamp.hour + timestamp.minute / 60.0
+            estate.update_ewma_stats(duration, curr_hr, alpha=app.state.feature_config.get("ewma_alpha", 0.05))
         
     # 5. Periodic Entity State Snapshot to SQLite
     estate = app.state.entity_states.get(entity_id)

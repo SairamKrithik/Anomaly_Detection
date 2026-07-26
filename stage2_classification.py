@@ -67,9 +67,11 @@ ALL_ATTACK_CLASSES = [
 # ==========================================
 def rule_brute_force(features: dict) -> str | None:
     """
-    Rule for Brute Force: High rate of failed authentication attempts in short window.
+    Rule for Brute Force: High rate of failed authentication attempts targeting a single account.
     """
-    if features.get("failed_auth_5min", 0) >= BRUTE_FORCE_AUTH_THRESHOLD:
+    failed_5m = features.get("failed_auth_5min", 0)
+    distinct_entities = features.get("distinct_entities_per_ip_1hr", 0)
+    if failed_5m >= BRUTE_FORCE_AUTH_THRESHOLD and distinct_entities < 2:
         return "brute_force"
     return None
 
@@ -85,23 +87,29 @@ def rule_impossible_travel(features: dict) -> str | None:
 
 def rule_credential_stuffing(features: dict) -> str | None:
     """
-    Rule for Credential Stuffing: Multiple distinct entities targeted from a single IP
-    or multiple failed auths originating from low distinct IP count.
+    Rule for Credential Stuffing: High rate of failed authentication attempts targeting multiple distinct accounts.
     """
     distinct_ips = features.get("distinct_ips_1hr", 0)
     distinct_entities = features.get("distinct_entities_per_ip_1hr", 0)
     failed_5m = features.get("failed_auth_5min", 0)
     failed_1h = features.get("failed_auth_1hr", 0)
-    if distinct_entities >= 5 or (distinct_ips <= 4 and (failed_5m >= CREDENTIAL_STUFFING_AUTH_THRESHOLD or failed_1h >= 10)):
-        return "credential_stuffing"
+    
+    # Must target multiple different entities (accounts) from the same source IP
+    if distinct_entities >= 5:
+        if failed_5m >= 1 or failed_1h >= 1:
+            return "credential_stuffing"
+    elif distinct_entities >= 2:
+        if failed_5m >= CREDENTIAL_STUFFING_AUTH_THRESHOLD or failed_1h >= 5:
+            return "credential_stuffing"
     return None
 
 
 def rule_device_spoofing(features: dict) -> str | None:
     """
-    Rule for Device Spoofing: Unrecognized device fingerprint mismatch.
+    Rule for Device Spoofing: Unrecognized device fingerprint mismatch without brute force / credential stuffing login attempts.
     """
-    if features.get("device_mismatch", 0.0) == 1.0:
+    failed_5m = features.get("failed_auth_5min", 0)
+    if features.get("device_mismatch", 0.0) == 1.0 and failed_5m < 5:
         return "device_spoofing"
     return None
 
@@ -166,6 +174,10 @@ def combine_predictions(classifier_pred: str,
             return rule_pred_class, max(0.95, classifier_proba_val), True, None, False
         else:
             # Disagreement: prefer rule's output for unambiguous rule-covered types
+            # Exception: do NOT let device_spoofing rule override specific brute_force / credential_stuffing predictions
+            if rule_pred_class == "device_spoofing" and classifier_pred in ["brute_force", "credential_stuffing"]:
+                return classifier_pred, classifier_proba_val, False, rule_pred_class, False
+                
             return rule_pred_class, 0.90, False, classifier_pred, False
     else:
         # No rule fired

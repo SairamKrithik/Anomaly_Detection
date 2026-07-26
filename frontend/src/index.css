@@ -33,3 +33,30 @@
 .animate-pulse-glow {
   animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes glow-pulse-emerald {
+  0%, 100% { box-shadow: 0 0 15px rgba(16, 185, 129, 0.25); border-color: rgba(16, 185, 129, 0.5); }
+  50% { box-shadow: 0 0 25px rgba(16, 185, 129, 0.45); border-color: rgba(16, 185, 129, 0.8); }
+}
+
+@keyframes glow-pulse-rose {
+  0%, 100% { box-shadow: 0 0 15px rgba(244, 63, 94, 0.25); border-color: rgba(244, 63, 94, 0.5); }
+  50% { box-shadow: 0 0 25px rgba(244, 63, 94, 0.45); border-color: rgba(244, 63, 94, 0.8); }
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+.animate-glow-emerald {
+  animation: glow-pulse-emerald 2.5s infinite;
+}
+
+.animate-glow-rose {
+  animation: glow-pulse-rose 2.5s infinite;
+}

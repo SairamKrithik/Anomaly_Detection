@@ -173,7 +173,7 @@ def test_concept_drift():
         z_1st = (2700.0 - 1800.0) / 480.0
         assert abs(z_21) < abs(z_1st), "FAIL: Baseline did not adapt z-score contribution down!"
         
-        # Safeguard test: Feed anomalous event (risk_score >= 0.35) -> should NOT update mean
+        # Safeguard test: Feed anomalous event (risk_score >= 0.65) -> should NOT update mean
         mean_before = estate.ewma_duration_mean
         update_entity_drift(eid, {"session_duration_zscore": 50.0}, entity_states, risk_score=0.85)
         assert estate.ewma_duration_mean == mean_before, "FAIL: High risk event poisoned EWMA baseline!"

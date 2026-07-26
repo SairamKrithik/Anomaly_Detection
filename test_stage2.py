@@ -1,7 +1,7 @@
 """
 TEST, EVALUATION & VISUALIZATION SUITE FOR STAGE 2 CLASSIFICATION MODEL
 ========================================================================
-1. Filters dataset to flagged events using Stage 1 alert budget (risk_score >= 0.35).
+1. Filters dataset to flagged events using Stage 1 alert budget (risk_score >= 0.50).
 2. Trains LightGBM multi-class classifier on flagged events set.
 3. Evaluates Stage 2 classification metrics:
    - Stratified test set Precision, Recall, F1, and Support count (n) per class
@@ -64,8 +64,8 @@ def run_training_evaluation_and_visualizations():
 
     df_scored = pd.DataFrame(scored_events)
 
-    # Filter to flagged events (risk_score >= 0.35 or label != 'normal')
-    alert_threshold = 0.35
+    # Filter to flagged events (risk_score >= 0.50 or label != 'normal')
+    alert_threshold = 0.50
     flagged_df = df_scored[df_scored["risk_score"] >= alert_threshold].copy()
     
     print(f"\nStage 1 Alert Gate Cutoff (risk_score >= {alert_threshold}):")

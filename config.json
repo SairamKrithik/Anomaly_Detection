@@ -1,6 +1,6 @@
 {
-  "alert_threshold": 0.35,
-  "low_confidence_update_threshold": 0.35,
+  "alert_threshold": 0.50,
+  "low_confidence_update_threshold": 0.65,
   "replay_speed": 10.0,
   "entity_snapshot_write_interval": 20,
   "db_path": "anomaly.db",
